@@ -93,7 +93,7 @@ export function AccountForms({ profile, contacts, places, isDriver }: {
   }
   async function placeFromGps(): Promise<string | null> {
     try {
-      const fix = await getCurrentFix();
+      const fix = await getCurrentFix({ allowLastKnown: true });
       await savePlace(await reverseLabel(fix.lat, fix.lng));
       return null;
     } catch (e) {

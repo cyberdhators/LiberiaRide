@@ -12,27 +12,82 @@ export interface Fix {
 
 export type GeoPermission = "unknown" | "prompt" | "granted" | "denied" | "unsupported";
 
-/** One-shot current position (passenger "use my location"). */
-export function getCurrentFix(timeoutMs = 10_000): Promise<Fix> {
-  return new Promise((resolve, reject) => {
+const GOOD_ENOUGH_M = 100;          // stop waiting as soon as a fix is this accurate
+const USABLE_M = 3_000;             // coarser than this is not worth using as a pickup
+const LAST_FIX_KEY = "lr:last-fix";
+const LAST_FIX_MAX_AGE_MS = 5 * 60_000;
+
+let inFlight: Promise<Fix> | null = null;
+
+function rememberFix(f: Fix) {
+  try { localStorage.setItem(LAST_FIX_KEY, JSON.stringify(f)); } catch { /* private mode / blocked storage */ }
+}
+
+/** The last fix this phone got, if it is recent enough to stand in when GPS is slow. */
+export function lastKnownFix(maxAgeMs = LAST_FIX_MAX_AGE_MS): Fix | null {
+  try {
+    const f = JSON.parse(localStorage.getItem(LAST_FIX_KEY) ?? "null") as Fix | null;
+    return f && Date.now() - f.timestamp <= maxAgeMs ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One-shot current position (passenger "use my location", driver arrival checks).
+ *
+ * Asks for a precise (GPS) and a quick (Wi-Fi / cell) position AT THE SAME TIME and:
+ *  - returns as soon as any fix is within 100 m;
+ *  - otherwise, after `softMs`, returns the best fix so far (usually the quick one);
+ *  - otherwise keeps waiting up to `hardMs`, then (only if `allowLastKnown`) falls back to
+ *    this phone's fix from the last 5 minutes, and only then fails.
+ * Permission denied fails at once. Concurrent calls share one request.
+ * Never use `allowLastKnown` for positions sent to the server as "where I am now" (driver GPS).
+ */
+export function getCurrentFix(
+  { softMs = 6_000, hardMs = 25_000, allowLastKnown = false }: { softMs?: number; hardMs?: number; allowLastKnown?: boolean } = {},
+): Promise<Fix> {
+  if (inFlight) return inFlight;
+  inFlight = new Promise<Fix>((resolve, reject) => {
     if (!("geolocation" in navigator)) return reject(new Error("Location is not supported on this device."));
     if (!window.isSecureContext) {
       return reject(new Error("Your phone only shares location with secure (https) sites. Search for your pickup or choose it on the map."));
     }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve(toFix(p)),
-      (e) => {
-        if (e.code === e.PERMISSION_DENIED) return reject(new Error(geoErrorMessage(e)));
-        // GPS slow or unavailable (indoors): accept a quicker network-based position instead.
-        navigator.geolocation.getCurrentPosition(
-          (p) => resolve(toFix(p)),
-          (e2) => reject(new Error(geoErrorMessage(e2))),
-          { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 60_000 },
-        );
-      },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 15_000 },
-    );
-  });
+    const geo = navigator.geolocation;
+    let best: Fix | null = null;
+    let lastError: GeolocationPositionError | null = null;
+    let done = false;
+    const watches: number[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
+
+    const finish = (f: Fix | null, err?: Error) => {
+      if (done) return;
+      done = true;
+      watches.forEach((w) => geo.clearWatch(w));
+      timers.forEach(clearTimeout);
+      if (f) { rememberFix(f); resolve(f); } else reject(err);
+    };
+    const onFix = (p: GeolocationPosition) => {
+      const f = toFix(p);
+      if (f.accuracy > USABLE_M) return;
+      if (!best || f.accuracy < best.accuracy) best = f;
+      if (f.accuracy <= GOOD_ENOUGH_M) finish(f);
+    };
+    const onError = (e: GeolocationPositionError) => {
+      lastError = e;
+      if (e.code === e.PERMISSION_DENIED) finish(null, new Error(geoErrorMessage(e)));
+    };
+
+    // watchPosition keeps trying after a timeout, unlike getCurrentPosition.
+    watches.push(geo.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 10_000, timeout: hardMs }));
+    watches.push(geo.watchPosition(onFix, onError, { enableHighAccuracy: false, maximumAge: 60_000, timeout: hardMs }));
+    timers.push(setTimeout(() => { if (best) finish(best); }, softMs));
+    timers.push(setTimeout(() => {
+      const fallback = best ?? (allowLastKnown ? lastKnownFix() : null);
+      finish(fallback, new Error(lastError ? geoErrorMessage(lastError) : "Getting your location timed out. Please try again."));
+    }, hardMs));
+  }).finally(() => { inFlight = null; });
+  return inFlight;
 }
 
 function toFix(p: GeolocationPosition): Fix {
@@ -83,14 +138,32 @@ export function useGeoWatch(enabled: boolean) {
     watchId.current = null;
   }, []);
 
+  // Some phones silently stop a watch after the screen locks or the app is switched away.
+  // Restart it when the page is visible again, and when it has gone quiet for 30 s.
+  const [restart, setRestart] = useState(0);
+  const lastFixAt = useRef(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const onVis = () => { if (document.visibilityState === "visible") setRestart((n) => n + 1); };
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible" && Date.now() - lastFixAt.current > 30_000) setRestart((n) => n + 1);
+    }, 15_000);
+    return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(t); };
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled || !("geolocation" in navigator)) {
       stop();
       return;
     }
+    lastFixAt.current = Date.now();   // give a fresh watch 30 s before it counts as stalled
     watchId.current = navigator.geolocation.watchPosition(
       (p) => {
-        setFix(toFix(p));
+        const f = toFix(p);
+        lastFixAt.current = Date.now();
+        rememberFix(f);
+        setFix(f);
         setError(null);
         setPermission("granted");
       },
@@ -101,7 +174,7 @@ export function useGeoWatch(enabled: boolean) {
       { enableHighAccuracy: true, maximumAge: 2_000, timeout: 20_000 },
     );
     return stop;
-  }, [enabled, stop]);
+  }, [enabled, stop, restart]);
 
   return { fix, error, permission };
 }

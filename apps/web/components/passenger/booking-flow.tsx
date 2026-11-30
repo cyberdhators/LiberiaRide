@@ -109,11 +109,14 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
     setLocating(true);
     setGpsError(null);
     try {
-      const fix = await getCurrentFix();
+      const fix = await getCurrentFix({ allowLastKnown: true });
       setSearching(null);
+      // Show the pickup straight away; the place name follows when the lookup answers.
+      setPickup({ lat: fix.lat, lng: fix.lng, address: "Your current location", qlsRef: null, source: "pin" });
+      setLocating(false);
       await describe(fix.lat, fix.lng, (p) => setPickup((cur) =>
         // Ignore a late label if the passenger has already moved the pickup elsewhere.
-        cur && p.source === "map_label" && (cur.lat !== p.lat || cur.lng !== p.lng) ? cur : p), "Your current location");
+        cur && (cur.lat !== p.lat || cur.lng !== p.lng) ? cur : p), "Your current location");
       return null;
     } catch (e) {
       setGpsError((e as Error).message);

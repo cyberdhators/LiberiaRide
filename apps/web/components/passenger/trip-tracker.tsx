@@ -7,7 +7,7 @@ import { isActiveRide, isTerminal, passengerCanCancel, STATUS_LABELS, type Booki
 import { etaSecondsFromDistance, formatDistance, formatDuration, haversineMeters, isFresh } from "@liberia-ride/geospatial";
 import { createClient } from "@/lib/supabase/client";
 import { useRealtime } from "@/hooks/use-realtime";
-import { getCurrentFix } from "@/hooks/use-geolocation";
+import { getCurrentFix, lastKnownFix } from "@/hooks/use-geolocation";
 import { userMessage } from "@/lib/errors";
 import { playRideAlert } from "@/lib/alert-sound";
 import { cn, formatDateTime, money, timeAgo } from "@/lib/utils";
@@ -157,7 +157,9 @@ export function TripTracker({ initial, userId, initialBids, conversationId, alre
   async function sos() {
     setBusy("sos");
     let lat: number | null = null, lng: number | null = null;
-    try { const f = await getCurrentFix(5000); lat = f.lat; lng = f.lng; } catch { /* send without position */ }
+    // SOS must not wait on GPS: best position within 5 s (a recent saved one if need be), else send without it.
+    const f = await Promise.race([getCurrentFix({ softMs: 2_000, hardMs: 5_000, allowLastKnown: true }).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5_500))]) ?? lastKnownFix(15 * 60_000);
+    if (f) { lat = f.lat; lng = f.lng; }
     const { error } = await supabase.rpc("raise_sos", { p_booking_id: view.id, p_lat: lat, p_lng: lng, p_note: null });
     setBusy(null);
     if (error) setError(userMessage(error));

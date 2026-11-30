@@ -185,7 +185,7 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
     if (!tracking) return;
     const t = setInterval(async () => {
       if (Date.now() - lastSentAt.current < HEARTBEAT_MS || document.visibilityState !== "visible") return;
-      try { await send(await getCurrentFix(8000)); } catch { /* surfaced via gpsError */ }
+      try { await send(await getCurrentFix({ softMs: 4_000, hardMs: 8_000 })); } catch { /* surfaced via gpsError */ }
     }, 5_000);
     return () => clearInterval(t);
   }, [tracking, send]);
@@ -222,7 +222,7 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
     setError(null);
     setBusy("online");
     try {
-      const f = fix ?? (await getCurrentFix(12_000));
+      const f = fix ?? (await getCurrentFix({ hardMs: 15_000 }));
       await send(f);
     } catch (e) {
       setBusy(null);
