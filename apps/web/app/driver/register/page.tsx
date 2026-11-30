@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { DriverRegistration } from "@/components/driver/registration";
@@ -17,6 +18,20 @@ export default async function RegisterPage() {
 
   return (
     <main className="mx-auto max-w-lg space-y-4 p-4">
+      {!user.roles.includes("driver") && (
+        <div className="rounded-xl border border-line p-3 text-sm" role="note">
+          <p>
+            You&apos;re signed in as <strong>{user.email ?? user.phone ?? "a passenger"}</strong> (passenger account).
+            This page is only for signing up to drive.
+          </p>
+          <div className="mt-2 flex gap-4">
+            <Link href="/passenger" className="font-semibold text-brand-600 underline">Book a ride instead</Link>
+            <form action="/auth/signout" method="post">
+              <button type="submit" className="text-muted underline">Sign out</button>
+            </form>
+          </div>
+        </div>
+      )}
       <h1 className="text-xl font-bold">Driver registration</h1>
       <p className="text-muted text-sm">Three steps: your details, your vehicle, then photos of your documents. We review every application before you can go online.</p>
       <DriverRegistration
