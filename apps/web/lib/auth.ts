@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
 export type AppRole = "passenger" | "driver" | "fleet_operator" | "support_agent" | "admin" | "super_admin";
@@ -17,7 +18,11 @@ export interface SessionUser {
 /** Verified user for this request (JWT validated with Supabase Auth), or null. Cached per request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
+  let { data, error } = await supabase.auth.getUser();
+  if (isAuthRetryableFetchError(error)) {   // passing rate limit / network hiccup: one retry before treating as signed out
+    await new Promise((r) => setTimeout(r, 400));
+    ({ data, error } = await supabase.auth.getUser());
+  }
   if (error || !data.user) return null;
   const [{ data: roles }, { data: profile }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", data.user.id),

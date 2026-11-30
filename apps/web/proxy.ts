@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED = ["/passenger", "/driver", "/admin", "/fleet", "/notifications"];
@@ -28,9 +29,12 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const { data } = await supabase.auth.getClaims();
+  // A passing Auth hiccup (rate limit, 5xx, network) must not sign the person out: retry once, and
+  // if Auth is still unreachable let the request through — the layouts and RLS still enforce access.
+  let { data, error } = await supabase.auth.getClaims();
+  if (isAuthRetryableFetchError(error)) ({ data, error } = await supabase.auth.getClaims());
   const path = request.nextUrl.pathname;
-  if (!data?.claims && PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
+  if (!data?.claims && !isAuthRetryableFetchError(error) && PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`;

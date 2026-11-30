@@ -86,7 +86,16 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
       const { data: conv } = await supabase.from("chat_conversations").select("id").eq("booking_id", d.active_booking_id).maybeSingle();
       setConversationId(conv?.id ?? null);
     } else {
-      setActive((a) => (a && a.status === "COMPLETED" ? a : null));
+      // The ride just left the "active" list. If it was completed, keep it on screen so the driver
+      // sees the fare and confirms the cash; otherwise (cancelled, etc.) clear it.
+      const prev = activeRef.current;
+      if (prev && prev.status !== "COMPLETED") {
+        const { data: v } = await supabase.rpc("get_booking_view", { p_booking_id: prev.id });
+        const view = v as ActiveView | null;
+        setActive(view?.status === "COMPLETED" ? view : null);
+      } else {
+        setActive((a) => (a && a.status === "COMPLETED" ? a : null));
+      }
     }
     setNow(Date.now());
   }, [supabase]);
