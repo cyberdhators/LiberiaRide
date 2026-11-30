@@ -34,6 +34,8 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
   const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<ResolvedLocation[] | null>(null);
   const isPing = /quantumloc\.io\/p\//i.test(q);
+  // "place": landmarks/places with type-ahead; "address": mapped street addresses (QLS address search).
+  const [mode, setMode] = useState<"place" | "address">("place");
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const [locating, setLocating] = useState(false);
   const latest = useRef("");
@@ -42,7 +44,7 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
   useEffect(() => {
     const text = q.trim();
     latest.current = text;
-    if (text.length < 2 || isPing) { setSuggestions(null); return; }
+    if (text.length < 2 || isPing || mode === "address") { setSuggestions(null); return; }
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/geo/suggest", {
@@ -54,7 +56,7 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
       } catch { /* offline: the Search button still explains */ }
     }, 250);
     return () => clearTimeout(t);
-  }, [q, isPing, near?.lat, near?.lng]);
+  }, [q, isPing, mode, near?.lat, near?.lng]);
 
   async function useGps() {
     if (!onUseGps) return;
@@ -83,7 +85,7 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
       const res = await fetch(isPing ? "/api/geo/ping" : "/api/geo/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isPing ? { pin: text } : { q: text, kind: "auto" }),
+        body: JSON.stringify(isPing ? { pin: text } : { q: text, kind: mode === "address" ? "address" : "auto" }),
       });
       const body = await res.json();
       if (!res.ok) {
@@ -119,11 +121,23 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
 
       <form onSubmit={search} className="flex gap-2 p-3">
         <Input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setResults(null); setError(null); }}
-          placeholder="Search a place, street or address" aria-label="Search location" enterKeyHint="search" autoComplete="off" />
+          placeholder={mode === "address" ? "Street, area or city — e.g. Monrovia" : "Search a place, street or address"}
+          aria-label="Search location" enterKeyHint="search" autoComplete="off" />
         <Button type="submit" size="icon" loading={busy} aria-label="Search">{!busy && <Search className="h-5 w-5" />}</Button>
       </form>
-      <p className="text-muted -mt-1 px-4 text-xs">
-        Not in the list? Press search — for an address use a comma, e.g. “1848 Capitol Hill, Monrovia”.
+      <div className="-mt-1 flex gap-2 px-3" role="radiogroup" aria-label="Search for">
+        {(["place", "address"] as const).map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m}
+            onClick={() => { setMode(m); setResults(null); setError(null); }}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${mode === m ? "border-brand-600 bg-brand-600 text-white" : "border-line text-muted"}`}>
+            {m === "place" ? "Place" : "Address"}
+          </button>
+        ))}
+      </div>
+      <p className="text-muted mt-1 px-4 text-xs">
+        {mode === "address"
+          ? "Mapped addresses: type a street, area or city and press search. A shared Ping link works too."
+          : "Not in the list? Press search, or switch to Address. A shared Ping link works too."}
       </p>
 
       <div className="flex-1 overflow-y-auto p-3">

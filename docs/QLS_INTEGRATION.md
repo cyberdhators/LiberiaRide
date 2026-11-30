@@ -122,6 +122,14 @@ Errors: `400 invalid_directions_request` (free). Non-OK / empty steps → credit
 * Place search `"Capitol Building"` (the package's own example) → **404 `place_not_found`** (credit spent).
   Place coverage in Liberia is evidently partial; the UI therefore offers address search and map-pin
   as first-class alternatives, and the `address_aliases` landmark table fills local gaps.
+* 2026-11-30, following the QLS provider's advice (“there is a place API; addresses must be mapped first”):
+  * Place search `"Capitol Building, Monrovia"` → **200** (6.30238, -10.79611), while `"Capitol Building"` → 404.
+    `"Monrovia"` → 200 (city centre). `placeId` values look like Google place IDs. **We therefore append
+    `", Monrovia"` to place queries typed without a comma** (`/api/geo/search`).
+  * Address search only covers addresses that have been **mapped in QLS**. Plain `"Monrovia"` → **400**
+    (“comma-separated parts through at least city”, free). `"Monrovia, Montserrado"` → 1848 Capitol Hill
+    (Executive Mansion); `"Monrovia, Liberia"` → 6460 13th Street, Dabwe Town. The passenger search has an
+    **Address** mode; a query without a comma is sent as `"<text>, Liberia"`.
 * Directions (Executive Mansion → ELWA, driving) → HTTP 200, **verified shape:** `status, mode, originLabel,
   destinationLabel, distanceText, durationText, distanceMeters, durationSeconds, overviewPolyline` (Google-encoded,
   precision 5), `bounds{northeast,southwest}{lat,lng}`, `steps[]{instruction, distanceText, durationText, maneuver,

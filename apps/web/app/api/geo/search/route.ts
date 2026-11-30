@@ -13,7 +13,7 @@ const Body = z.object({
  * Location search. Order (cheapest first):
  *  1. verified local landmark aliases (free, our DB)
  *  2. QLS address search when the text looks like "street, city"   (1 credit, cached 30 days)
- *  3. QLS place search otherwise                                   (1 credit, cached 30 days)
+ *  3. QLS place search otherwise, focused on Monrovia             (1 credit, cached 30 days)
  */
 export async function POST(request: Request) {
   const auth = await requireApiUser();
@@ -21,7 +21,13 @@ export async function POST(request: Request) {
 
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, "Type at least 3 characters.");
-  const { q, kind } = parsed.data;
+  const { kind } = parsed.data;
+  // QLS address search needs "street/area, city[, region]". Passengers in Address mode often type just
+  // "Monrovia" or "Sinkor": add the country so it is a valid query (verified against the live API).
+  const q = kind === "address" && !parsed.data.q.includes(",") ? `${parsed.data.q}, Liberia` : parsed.data.q;
+  if (kind === "address" && !isValidAddressQuery(q)) {
+    return fail(400, "Type a street, area or city, e.g. “Monrovia” or “13th Street, Sinkor”.");
+  }
 
   const supabase = await createClient();
   const { data: aliases } = await supabase.rpc("search_address_aliases", { p_query: q, p_limit: 5 });
@@ -53,7 +59,10 @@ export async function POST(request: Request) {
         (rows) => (rows[0] ? { ...rows[0].point, label: rows[0].label } : null));
       return json({ results: [...local, ...results], source: "qls_address" });
     }
-    const place = await cached("place", { q: q.toLowerCase() }, q, () => providers.places.searchPlace(q),
+    // Focus place search on the launch city: QLS misses "Capitol Building" but finds
+    // "Capitol Building, Monrovia" (verified against the live API). Text with a comma is sent as typed.
+    const placeQ = q.includes(",") ? q : `${q}, Monrovia`;
+    const place = await cached("place", { q: placeQ.toLowerCase() }, placeQ, () => providers.places.searchPlace(placeQ),
       (p) => (p ? { ...p.point, label: p.label } : null));
     const results = place ? [...local, place] : local;
     if (!results.length) {

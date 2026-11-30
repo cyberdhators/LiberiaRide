@@ -51,3 +51,16 @@ test("destination suggestions appear while typing", async ({ page }) => {
   await page.getByRole("button", { name: "See prices" }).click();
   await expect(page.getByRole("radio", { name: /Car/ })).toContainText("US$", { timeout: 30_000 });
 });
+
+test("Address mode finds a mapped address from just “Monrovia” (QLS address search)", async ({ page }) => {
+  const { data: link } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  await page.goto(`/auth/callback?token_hash=${link!.properties.hashed_token}&type=magiclink&next=/passenger`);
+  await page.getByRole("button", { name: "Where to?" }).click();
+  await page.getByRole("radio", { name: "Address" }).click();
+  await page.getByLabel("Search location").fill("Monrovia");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const hit = page.getByRole("button", { name: /Monrovia.*Liberia|Liberia.*Monrovia/ }).first();
+  await expect(hit).toBeVisible({ timeout: 20_000 });
+  await hit.click();
+  await expect(page.getByRole("button", { name: "See prices" })).toBeVisible();
+});
