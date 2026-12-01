@@ -155,8 +155,11 @@ export function MapView({
     map.on("load", () => {
       loadedRef.current = true;
       map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      map.addLayer({ id: "route-casing", type: "line", source: "route", paint: { "line-color": "#ffffff", "line-width": 8 } });
-      map.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": "#143f85", "line-width": 5 } });
+      // Directions-style blue line (dark blue edge, bright blue centre).
+      map.addLayer({ id: "route-casing", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#1967d2", "line-width": 9 } });
+      map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#4285f4", "line-width": 6 } });
       map.addSource("areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "areas-fill", type: "fill", source: "areas", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "dimmed"], 0.04, 0.12] } }, "route-casing");
       map.addLayer({ id: "areas-line", type: "line", source: "areas", paint: { "line-color": ["get", "color"], "line-width": 2, "line-dasharray": ["case", ["get", "dimmed"], ["literal", [2, 2]], ["literal", [1, 0]]] } }, "route-casing");

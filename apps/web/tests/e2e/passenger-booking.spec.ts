@@ -63,11 +63,11 @@ test("passenger books and cancels a ride", async ({ page }) => {
   await expect(page.getByRole("button", { name: "See prices" })).toBeEnabled();
 
   await page.getByRole("button", { name: "See prices" }).click();
-  const car = page.getByRole("radio", { name: /Car/ });
+  const car = page.getByRole("radio", { name: /Cab/ });
   await expect(car).toBeVisible({ timeout: 30_000 });
   await expect(car).toContainText("US$");
   await car.click();
-  await page.getByRole("button", { name: /^Confirm Car/ }).click();
+  await page.getByRole("button", { name: /^Confirm Cab/ }).click();
 
   // Trip page: searching (no online drivers in dev) → cancel.
   await expect(page).toHaveURL(/\/passenger\/trip\//, { timeout: 20_000 });

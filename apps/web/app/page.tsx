@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CategoryIcon } from "@/components/category-icon";
 import { Car, LayoutDashboard, MapPin, ShieldCheck, Smartphone, Users } from "lucide-react";
 import { getSessionUser, hasAnyRole, STAFF_ROLES } from "@/lib/auth";
 import { buttonVariants } from "@/components/ui";
@@ -26,7 +27,7 @@ export default async function Home() {
         Rides across Monrovia, <span className="text-brand-600">priced before you go.</span>
       </h1>
       <p className="text-muted mt-3">
-        Keke, car or comfort. Pick up from a landmark, a QLS address or a pin on the map, and track your driver live.
+        Bike, keke or cab. Pick up from a landmark, a street address or a pin on the map, and track your driver live.
       </p>
 
       <div className="mt-8 grid gap-3">
@@ -54,9 +55,10 @@ export default async function Home() {
           <ul className="mt-3 grid grid-cols-2 gap-3">
             {categories.map((c) => (
               <li key={c.code} className="surface rounded-xl border border-line p-3">
+                <CategoryIcon code={c.code} className="mb-1 h-7 w-7 text-brand-600" />
                 <p className="font-semibold">{c.name}</p>
                 <p className="text-muted text-xs">{c.description}</p>
-                <p className="text-muted mt-1 text-xs">Up to {c.seats} riders</p>
+                <p className="text-muted mt-1 text-xs">Up to {c.seats} {c.seats === 1 ? "rider" : "riders"}</p>
               </li>
             ))}
           </ul>

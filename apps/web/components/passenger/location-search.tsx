@@ -37,6 +37,7 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
   // "place": landmarks/places with type-ahead; "address": mapped street addresses (QLS address search).
   const [mode, setMode] = useState<"place" | "address">("place");
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const [locating, setLocating] = useState(false);
   const latest = useRef("");
 
@@ -44,7 +45,8 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
   useEffect(() => {
     const text = q.trim();
     latest.current = text;
-    if (text.length < 2 || isPing || mode === "address") { setSuggestions(null); return; }
+    if (text.length < 2 || isPing || mode === "address") { setSuggestions(null); setSuggesting(false); return; }
+    setSuggesting(true);
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/geo/suggest", {
@@ -54,9 +56,36 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
         const body = await res.json();
         if (latest.current === text) setSuggestions(res.ok ? body.results : []);
       } catch { /* offline: the Search button still explains */ }
+      finally { if (latest.current === text) setSuggesting(false); }
     }, 250);
     return () => clearTimeout(t);
   }, [q, isPing, mode, near?.lat, near?.lng]);
+
+  // When typing pauses (700 ms) and our free list has fewer than 3 matches — or in Address mode —
+  // ask the location service once, focused on Monrovia. No comma or Search press needed. Each
+  // lookup costs a credit; answers are cached for 30 days and the per-passenger budget applies.
+  const [more, setMore] = useState<ResolvedLocation[] | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  useEffect(() => {
+    const text = q.trim();
+    setMore(null);
+    setMoreBusy(false);
+    if (text.length < 3 || isPing) return;
+    if (mode === "place" && (suggestions === null || suggestions.length >= 3)) return;
+    const t = setTimeout(async () => {
+      setMoreBusy(true);
+      try {
+        const res = await fetch("/api/geo/search", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ q: text, kind: mode }),
+        });
+        const body = await res.json();
+        if (latest.current === text) setMore(res.ok ? (body.results as ResolvedLocation[]).filter((r) => r.source !== "alias") : []);
+      } catch { /* offline: the free list and map still work */ }
+      finally { if (latest.current === text) setMoreBusy(false); }
+    }, 700);
+    return () => clearTimeout(t);
+  }, [q, mode, isPing, suggestions]);
 
   async function useGps() {
     if (!onUseGps) return;
@@ -136,8 +165,8 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
       </div>
       <p className="text-muted mt-1 px-4 text-xs">
         {mode === "address"
-          ? "Mapped addresses: type a street, area or city and press search. A shared Ping link works too."
-          : "Not in the list? Press search, or switch to Address. A shared Ping link works too."}
+          ? "Mapped addresses appear as you type a street or area. A shared Ping link works too."
+          : "Places appear as you type. For a house address, switch to Address. A shared Ping link works too."}
       </p>
 
       <div className="flex-1 overflow-y-auto p-3">
@@ -176,8 +205,21 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
             <li className="text-muted px-1 pt-2 text-[11px]">Map data © OpenStreetMap contributors</li>
           </Section>
         )}
-        {!results && suggestions && suggestions.length === 0 && q.trim().length >= 2 && !busy && (
-          <p className="text-muted mt-4 px-1 text-sm">No suggestions — press <Search className="inline h-3.5 w-3.5" /> to search all of Liberia, or choose on the map.</p>
+        {!results && more && more.length > 0 && (
+          <Section title={mode === "address" ? "Addresses" : "More places"}>
+            {more.map((r, i) => (
+              <Row key={`more-${r.qlsRef ?? ""}-${i}`} icon={<MapPin className="h-4 w-4" />} title={r.label} onClick={() => pickResolved(r)} />
+            ))}
+          </Section>
+        )}
+        {!results && suggesting && !suggestions?.length && (
+          <p className="text-muted mt-4 flex items-center gap-2 px-1 text-sm"><Spinner /> Finding places…</p>
+        )}
+        {!results && moreBusy && (
+          <p className="text-muted mt-4 flex items-center gap-2 px-1 text-sm"><Spinner /> Looking for more places…</p>
+        )}
+        {!results && !moreBusy && q.trim().length >= 3 && (mode === "address" ? more : suggestions)?.length === 0 && (!more || more.length === 0) && !busy && (
+          <p className="text-muted mt-4 px-1 text-sm">No match yet. Keep typing, try another name, or choose on the map.</p>
         )}
 
         {localMatches.length > 0 && (

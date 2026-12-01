@@ -22,9 +22,12 @@ export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(400, "Type at least 3 characters.");
   const { kind } = parsed.data;
-  // QLS address search needs "street/area, city[, region]". Passengers in Address mode often type just
-  // "Monrovia" or "Sinkor": add the country so it is a valid query (verified against the live API).
-  const q = kind === "address" && !parsed.data.q.includes(",") ? `${parsed.data.q}, Liberia` : parsed.data.q;
+  // We operate in Monrovia only (for now). QLS address search needs "street/area, city": Address-mode
+  // text without a comma is focused on Monrovia ("Sinkor" → "Sinkor, Monrovia"); "Monrovia" itself
+  // becomes "Monrovia, Liberia" (verified against the live API).
+  const raw = parsed.data.q;
+  const q = kind !== "address" || raw.includes(",") ? raw
+    : /^monrovia$/i.test(raw) ? "Monrovia, Liberia" : `${raw}, Monrovia`;
   if (kind === "address" && !isValidAddressQuery(q)) {
     return fail(400, "Type a street, area or city, e.g. “Monrovia” or “13th Street, Sinkor”.");
   }

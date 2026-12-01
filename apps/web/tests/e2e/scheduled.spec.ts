@@ -40,7 +40,7 @@ test("passenger schedules a ride for someone else and cancels it", async ({ page
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.2);
   await expect(page.getByRole("button", { name: "Where to?" })).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole("button", { name: "See prices" }).click();
-  const car = page.getByRole("radio", { name: /Car/ });
+  const car = page.getByRole("radio", { name: /Cab/ });
   await expect(car).toBeVisible({ timeout: 30_000 });
   await car.click();
 

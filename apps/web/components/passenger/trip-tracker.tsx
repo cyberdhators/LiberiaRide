@@ -8,6 +8,7 @@ import { etaSecondsFromDistance, formatDistance, formatDuration, haversineMeters
 import { createClient } from "@/lib/supabase/client";
 import { useRealtime } from "@/hooks/use-realtime";
 import { getCurrentFix, lastKnownFix } from "@/hooks/use-geolocation";
+import { tripLine, useApproachRoute, useSheetPadding } from "@/hooks/use-trip-route";
 import { userMessage } from "@/lib/errors";
 import { playRideAlert } from "@/lib/alert-sound";
 import { cn, formatDateTime, money, timeAgo } from "@/lib/utils";
@@ -125,6 +126,10 @@ export function TripTracker({ initial, userId, initialBids, conversationId, alre
   const target = status === "IN_PROGRESS" ? view.dropoff : view.pickup;
   const distToTarget = loc ? haversineMeters(loc, target) : null;
   const eta = distToTarget !== null ? etaSecondsFromDistance(distToTarget) : null;
+  // Blue line: driver → pickup while they come to you, then pickup → destination.
+  const approach = useApproachRoute(view.id, status);
+  const line = tripLine(status, loc && isActiveRide(status) ? loc : null, view.pickup, approach, view.route_polyline);
+  const sheet = useSheetPadding<HTMLElement>(70);
 
   const markers: MapMarker[] = useMemo(() => {
     const m: MapMarker[] = [
@@ -181,7 +186,7 @@ export function TripTracker({ initial, userId, initialBids, conversationId, alre
 
   return (
     <div className="relative h-[calc(100dvh-64px)] overflow-hidden">
-      <div className="absolute inset-0"><Map markers={markers} routePolyline={view.route_polyline} /></div>
+      <div className="absolute inset-0"><Map markers={markers} {...line} padding={sheet.padding} /></div>
 
       {isActiveRide(status) && (
         <button onClick={sos} disabled={busy === "sos" || sosSent}
@@ -191,7 +196,7 @@ export function TripTracker({ initial, userId, initialBids, conversationId, alre
         </button>
       )}
 
-      <section className="surface absolute inset-x-0 bottom-0 z-10 max-h-[78%] overflow-y-auto rounded-t-3xl p-4 shadow-[var(--shadow-sheet)]">
+      <section ref={sheet.ref} className="surface absolute inset-x-0 bottom-0 z-10 max-h-[60%] overflow-y-auto rounded-t-3xl p-4 shadow-[var(--shadow-sheet)]">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--line)]" aria-hidden />
         <div className="flex items-start justify-between gap-2">
           <div>

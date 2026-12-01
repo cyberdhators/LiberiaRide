@@ -54,8 +54,8 @@ test("support agent books a ride for a caller", async ({ page }) => {
   }
   await page.getByRole("button", { name: "Get prices" }).click();
   await expect(page.getByText(/New caller account created for/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("radio", { name: /Car/ })).toContainText("US$");
-  await page.getByRole("radio", { name: /Car/ }).click();
+  await expect(page.getByRole("radio", { name: /Cab/ })).toContainText("US$");
+  await page.getByRole("radio", { name: /Cab/ }).click();
   await page.getByLabel("Note for the driver").fill("Blue gate opposite the school");
   await page.getByRole("button", { name: "Book for caller" }).click();
   await expect(page.getByText(/^Booked LR-/)).toBeVisible({ timeout: 20_000 });

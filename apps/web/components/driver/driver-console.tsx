@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Navigation, Phone, Power, ShieldAlert, Signal, WifiOff } from "lucide-react";
 import { STATUS_LABELS } from "@liberia-ride/shared";
-import { formatDuration, isFresh } from "@liberia-ride/geospatial";
+import { etaSecondsFromDistance, formatDistance, formatDuration, haversineMeters, isFresh } from "@liberia-ride/geospatial";
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentFix, useDeviceStatus, useGeoWatch, type Fix } from "@/hooks/use-geolocation";
+import { tripLine, useApproachRoute, useSheetPadding } from "@/hooks/use-trip-route";
 import { useRealtime } from "@/hooks/use-realtime";
 import { userMessage } from "@/lib/errors";
 import { playRideAlert, unlockAlertSound } from "@/lib/alert-sound";
@@ -180,6 +181,30 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
     if (Date.now() - lastSentAt.current >= SEND_EVERY_MS) void send(fix);
   }, [fix, tracking, send]);
 
+  // QLS driver-distance: at most 3 checks per ride (accepted, within ~1 km, arrived). The server decides
+  // whether a stage is due and uses its own records of both positions; the phone only says "check now".
+  const distanceChecks = useRef(new Set<string>());
+  useEffect(() => {
+    if (!active) return;
+    const ask = (stage: "accepted" | "approaching" | "arrived") => {
+      const key = `${active.id}:${stage}`;
+      if (distanceChecks.current.has(key)) return;
+      distanceChecks.current.add(key);
+      fetch("/api/trips/distance-check", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingId: active.id, stage }),
+      }).then((r) => r.json()).then((b: { skipped?: string }) => {
+        // Not due yet (GPS not fresh / not close enough): allow asking again later.
+        if (b?.skipped === "no_fresh_gps" || b?.skipped === "not_close_yet") distanceChecks.current.delete(key);
+      }).catch(() => distanceChecks.current.delete(key));
+    };
+    if (active.status === "DRIVER_ASSIGNED" || active.status === "DRIVER_ARRIVING") {
+      ask("accepted");
+      if (fix && haversineMeters(fix, active.pickup) <= 1_000) ask("approaching");
+    } else if (active.status === "DRIVER_ARRIVED") {
+      ask("arrived");
+    }
+  }, [active, fix]);
+
   // Heartbeat: some phones stop emitting watch updates when stationary.
   useEffect(() => {
     if (!tracking) return;
@@ -290,6 +315,15 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
   }, [fix, serverLoc, locFresh, active, offers]);
 
   const navTarget = active && (active.status === "IN_PROGRESS" ? active.dropoff : active.pickup);
+  // Blue line: to the passenger's pickup after accepting, then to the destination once the trip starts.
+  const approach = useApproachRoute(active?.id, active?.status);
+  const meNow = fix ?? serverLoc;
+  const sheet = useSheetPadding<HTMLElement>(150);
+  const line = active
+    ? tripLine(active.status, meNow, active.pickup, approach, active.status === "IN_PROGRESS" ? active.route_polyline : null)
+    : { routePolyline: null, routePath: null };
+  const toGo = meNow && navTarget && active && ["DRIVER_ASSIGNED", "DRIVER_ARRIVING", "IN_PROGRESS"].includes(active.status)
+    ? haversineMeters(meNow, navTarget) : null;
   const gpsReason: Record<string, string> = {
     throttled: "Updating…",
     low_accuracy: `Location is too imprecise${fix ? ` (±${Math.round(fix.accuracy)} m)` : ""}. Turn on GPS / precise location, or move to an open area. Laptops usually can't do this.`,
@@ -299,7 +333,7 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
 
   return (
     <div className="relative h-[calc(100dvh-64px)] overflow-hidden">
-      <div className="absolute inset-0"><Map markers={markers} routePolyline={active?.status === "IN_PROGRESS" ? active.route_polyline : null} /></div>
+      <div className="absolute inset-0"><Map markers={markers} {...line} padding={sheet.padding} /></div>
 
       {/* Status bar */}
       <div className="absolute inset-x-3 top-3 z-20 space-y-2">
@@ -334,7 +368,7 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
         </button>
       )}
 
-      <section className="surface absolute inset-x-0 bottom-0 z-10 max-h-[60%] overflow-y-auto rounded-t-3xl p-4 shadow-[var(--shadow-sheet)]">
+      <section ref={sheet.ref} className="surface absolute inset-x-0 bottom-0 z-10 max-h-[60%] overflow-y-auto rounded-t-3xl p-4 shadow-[var(--shadow-sheet)]">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[var(--line)]" aria-hidden />
         {error && <Alert tone="danger" className="mb-3">{error}</Alert>}
 
@@ -344,6 +378,11 @@ export function DriverConsole({ initial, userId }: { initial: DriverDashboard; u
               <div>
                 <h1 className="text-lg font-bold">{STATUS_LABELS[active.status as keyof typeof STATUS_LABELS]}</h1>
                 <p className="text-muted text-xs">Trip {active.code}</p>
+                {toGo !== null && (
+                  <p className="mt-0.5 text-sm font-semibold text-[#1967d2]">
+                    {active.status === "IN_PROGRESS" ? "Destination" : "Pickup"} in about {formatDuration(etaSecondsFromDistance(toGo))} · {formatDistance(toGo)}
+                  </p>
+                )}
               </div>
               <p className="font-bold tabular-nums">{money(active.final_fare_minor ?? (active.agreed_fare_minor ?? active.estimated_fare_minor) + (active.outstanding_fee_minor ?? 0), active.currency)}</p>
             </div>

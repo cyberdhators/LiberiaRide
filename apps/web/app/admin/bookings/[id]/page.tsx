@@ -16,7 +16,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
   const v = view as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const status = v.status as BookingStatus;
 
-  const [{ data: events }, { data: offers }, { data: assignments }, { data: payments }, { data: candidates }, { data: extra }, { data: rider }] = await Promise.all([
+  const [{ data: events }, { data: offers }, { data: assignments }, { data: payments }, { data: candidates }, { data: extra }, { data: rider }, { data: checks }] = await Promise.all([
     supabase.from("booking_events").select("id, from_status, to_status, actor_role, metadata, created_at").eq("booking_id", id).order("id"),
     supabase.from("booking_offers").select("id, driver_id, strategy, dispatch_round, status, pickup_distance_m, offered_at, responded_at, response_reason").eq("booking_id", id).order("offered_at"),
     supabase.from("booking_assignments").select("id, driver_id, method, assigned_at, released_at, release_reason").eq("booking_id", id).order("assigned_at"),
@@ -24,6 +24,7 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
     ["SEARCHING_DRIVER", "DRIVER_OFFERED"].includes(status) ? supabase.rpc("admin_assignable_drivers", { p_booking_id: id }) : Promise.resolve({ data: [] }),
     supabase.from("bookings").select("created_by, passenger_note, profiles!bookings_created_by_fkey(full_name)").eq("id", id).maybeSingle(),
     supabase.from("booking_riders").select("name, phone").eq("booking_id", id).maybeSingle(),
+    supabase.from("trip_distance_checks").select("stage, postgis_m, qls_km, error_code, created_at").eq("booking_id", id).order("created_at"),
   ]);
   const operator = (extra?.profiles as unknown as { full_name: string | null } | null)?.full_name;
 
@@ -89,6 +90,18 @@ export default async function BookingDetail({ params }: { params: Promise<{ id: 
                 <span className="text-muted block text-xs">{p.idempotency_key}{p.provider_reference ? ` · ref ${p.provider_reference}` : ""}</span></li>
             ))}
             {!payments?.length && <li className="text-muted">None yet.</li>}
+          </ul>
+        </Card>
+        <Card>
+          <CardTitle>QLS distance checks</CardTitle>
+          <ul className="mt-2 space-y-1 text-sm">
+            {(checks ?? []).map((c) => (
+              <li key={c.stage}>
+                <span className="font-medium capitalize">{c.stage}</span> · QLS {c.qls_km !== null ? `${Number(c.qls_km).toFixed(2)} km` : c.error_code ? `failed (${c.error_code})` : "pending"}
+                <span className="text-muted"> · our GPS {(c.postgis_m / 1000).toFixed(2)} km · {new Date(c.created_at).toLocaleTimeString("en-LR", { timeZone: "Africa/Monrovia" })}</span>
+              </li>
+            ))}
+            {!checks?.length && <li className="text-muted">None (max 3 per ride: accepted, ~1 km away, arrived).</li>}
           </ul>
         </Card>
       </div>

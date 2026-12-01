@@ -71,7 +71,7 @@ test("admin busy hours raise the quoted price in that zone", async ({ browser })
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.2);
   await expect(page.getByRole("button", { name: "Where to?" })).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole("button", { name: "See prices" }).click();
-  await page.getByRole("radio", { name: /Car/ }).click({ timeout: 30_000 });
+  await page.getByRole("radio", { name: /Cab/ }).click({ timeout: 30_000 });
   await expect(page.getByText("Busy hours: prices ×1.50")).toBeVisible();
 
   const { data: est } = await admin.from("fare_estimates").select("surge_multiplier").eq("passenger_id", ids.pax).limit(1).single();

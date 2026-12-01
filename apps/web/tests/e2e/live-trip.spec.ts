@@ -37,6 +37,8 @@ async function drive(ctx: BrowserContext, from: { lat: number; lng: number }, to
 }
 
 test.setTimeout(420_000);
+const SHOTS = process.env.SHOTS_DIR;   // optional: screenshots of both phones for a visual check
+const snap = async (p: Page, name: string) => { if (SHOTS) { await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/${name}.png` }); } };
 
 test.afterAll(async () => {
   for (const uid of [ids.pax, ids.drv]) {
@@ -91,10 +93,10 @@ test("live trip: passenger books, driver completes, cash and rating", async ({ b
   await pp.getByLabel("Search location").pressSequentially("Sinkor", { delay: 50 });
   await pp.getByRole("heading", { name: "Suggestions" }).locator("..").getByRole("button", { name: /^Sinkor/ }).first().click();
   await pp.getByRole("button", { name: "See prices" }).click();
-  const carOption = pp.getByRole("radio", { name: /Car/ });
+  const carOption = pp.getByRole("radio", { name: /Cab/ });
   await expect(carOption).toContainText("US$", { timeout: 30_000 });
   await carOption.click();
-  await pp.getByRole("button", { name: /^Confirm Car/ }).click();
+  await pp.getByRole("button", { name: /^Confirm Cab/ }).click();
   await expect(pp).toHaveURL(/\/passenger\/trip\//, { timeout: 20_000 });
   const bookingId = pp.url().split("/").pop()!;
   const { data: quoted } = await admin.from("bookings").select("estimated_fare_minor").eq("id", bookingId).single();
@@ -107,6 +109,7 @@ test("live trip: passenger books, driver completes, cash and rating", async ({ b
 
   // --- drive to the pickup and arrive
   await dp.getByRole("button", { name: "Start driving to pickup" }).click();
+  await snap(pp, "live-1-passenger-driver-coming"); await snap(dp, "live-1-driver-to-pickup");
   await drive(dCtx, { lat: 6.3080, lng: -10.7930 }, { lat: PICKUP.latitude, lng: PICKUP.longitude });
   await dp.getByRole("button", { name: "I have arrived" }).click();
   await expect(dp.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);   // no error such as "you are … m from the pickup point" (the empty one is the route announcer)
@@ -123,6 +126,7 @@ test("live trip: passenger books, driver completes, cash and rating", async ({ b
   await dp.getByLabel(/Ask for their 4-digit ride PIN/).fill(pin);
   await dp.getByRole("button", { name: "Start trip" }).click();
   await expect(pp.getByRole("heading", { name: "On trip" })).toBeVisible({ timeout: 30_000 });
+  await snap(pp, "live-2-passenger-on-trip"); await snap(dp, "live-2-driver-on-trip");
 
   // --- drive to the destination (GPS track uploaded), complete
   await drive(dCtx, { lat: PICKUP.latitude, lng: PICKUP.longitude }, destPt);
@@ -150,7 +154,15 @@ test("live trip: passenger books, driver completes, cash and rating", async ({ b
     admin.from("payments").select("status").eq("booking_id", bookingId).eq("idempotency_key", `fare:${bookingId}`).single(),
     admin.from("ratings").select("score").eq("booking_id", bookingId).single(),
   ]);
-  console.log("LIVE TRIP", JSON.stringify({ fare: done!.final_fare_minor, trip, earn, pay, rate }));
+  // QLS driver-distance: exactly the 3 checks (accepted, ~1 km away, arrived), each answered once.
+  const { data: checks } = await admin.from("trip_distance_checks").select("stage, qls_km, postgis_m, error_code, route_distance_m, route_duration_s, route_polyline").eq("booking_id", bookingId).order("created_at");
+  console.log("LIVE TRIP", JSON.stringify({ fare: done!.final_fare_minor, trip, earn, pay, rate, checks: (checks ?? []).map(({ route_polyline, ...c }) => ({ ...c, polyline_chars: route_polyline?.length ?? 0 })) }));
+  // The driver accepted ~0.9 km away, so "approaching" is skipped (it would repeat "accepted").
+  expect((checks ?? []).map((c) => c.stage).sort()).toEqual(["accepted", "arrived"]);
+  for (const c of checks ?? []) expect(c.qls_km, `QLS answered ${c.stage} (${c.error_code ?? ""})`).not.toBeNull();
+  const acc = (checks ?? []).find((c) => c.stage === "accepted")!;
+  expect(acc.route_polyline, "road route for the blue line").toBeTruthy();
+  expect(acc.route_duration_s).toBeGreaterThan(0);
   expect(trip!.distance_source).toBe("upfront");
   expect(trip!.tracked_distance_m).toBeGreaterThan(1000);   // the drive was recorded
   expect(pay!.status).toBe("succeeded");

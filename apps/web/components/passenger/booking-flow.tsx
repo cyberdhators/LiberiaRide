@@ -1,4 +1,5 @@
 "use client";
+import { CategoryIcon } from "@/components/category-icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Banknote, CalendarClock, Car, Circle, LocateFixed, MapPin, Plus, Smartphone, Square, Tag, UserRound, Users, X } from "lucide-react";
@@ -90,7 +91,7 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const mapPadding = useMemo(() => ({ top: 70, bottom: sheetH + 24, left: 40, right: 40 }), [sheetH]);
+  const mapPadding = useMemo(() => ({ top: 70, bottom: sheetH + 24, left: 56, right: 56 }), [sheetH]);
 
   /**
    * Coordinates -> place. Our landmark aliases first (server); otherwise the street/landmark names the
@@ -412,7 +413,7 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
                     <button role="radio" aria-checked={selected === c.code} disabled={disabled} onClick={() => setSelected(c.code)}
                       className={cn("flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition",
                         selected === c.code ? "border-brand-500 bg-brand-50" : "border-line", disabled && "opacity-50")}>
-                      <Car className="h-6 w-6 shrink-0 text-brand-600" aria-hidden />
+                      <CategoryIcon code={c.code} className="h-7 w-7 shrink-0 text-brand-600" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2 font-semibold">{c.name}
                           <span className="text-muted flex items-center gap-0.5 text-xs font-normal"><Users className="h-3 w-3" />{c.seats}</span></span>
@@ -465,16 +466,6 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
               </div>
             )}
 
-            <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Payment method">
-              {(Object.keys(PAYMENT_LABEL) as PaymentMethod[]).map((p) => (
-                <button key={p} role="radio" aria-checked={payment === p} onClick={() => setPayment(p)}
-                  className={cn("flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-medium",
-                    payment === p ? "border-brand-500 bg-brand-50" : "border-line")}>
-                  {p === "cash" ? <Banknote className="h-4 w-4" /> : <Smartphone className="h-4 w-4" />}
-                  {PAYMENT_LABEL[p]}
-                </button>
-              ))}
-            </div>
             <p className="text-muted mt-2 text-xs">Upfront price: this is what you pay unless you change the route or keep the driver waiting.</p>
             {payment !== "cash" && (
               <p className="text-muted mt-2 text-xs">Mobile money is collected after the trip. If it can&apos;t be completed, you can pay your driver in cash.</p>
@@ -515,6 +506,14 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
             {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
             {/* Stays visible while the options scroll. */}
             <div className="surface sticky -bottom-4 -mx-4 mt-3 px-4 pb-4 pt-2">
+              <label className="mb-2 flex items-center gap-2 text-sm">
+                {payment === "cash" ? <Banknote className="h-4 w-4 text-brand-600" aria-hidden /> : <Smartphone className="h-4 w-4 text-brand-600" aria-hidden />}
+                <span className="text-muted">Pay with</span>
+                <select aria-label="Payment method" value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod)}
+                  className="rounded-lg border border-line bg-transparent px-2 py-1 font-semibold">
+                  {(Object.keys(PAYMENT_LABEL) as PaymentMethod[]).map((p) => <option key={p} value={p}>{PAYMENT_LABEL[p]}</option>)}
+                </select>
+              </label>
               <Button size="lg" className="w-full" disabled={!chosen} loading={booking} onClick={confirm}>
                 {offer.trim() && bidBounds ? "Send offer to drivers" : when === "later" ? "Schedule ride" : `Confirm ${categories.find((c) => c.code === selected)?.name ?? ""}`}
                 {chosen?.totalMinor && !offer.trim() && <span className="opacity-80">· {money(Number(chosen.totalMinor) + feeDue, chosen.currency ?? currency)}</span>}
