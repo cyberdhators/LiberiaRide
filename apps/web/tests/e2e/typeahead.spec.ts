@@ -47,8 +47,7 @@ test("destination suggestions appear while typing", async ({ page }) => {
   await page.getByLabel("Search location").fill("");
   await page.getByLabel("Search location").pressSequentially("ELWA Junc", { delay: 60 });
   await list.getByRole("button", { name: /ELWA Junction/ }).first().click();
-  await expect(page.getByRole("button", { name: /ELWA Junction/ })).toBeVisible();
-  await page.getByRole("button", { name: "See prices" }).click();
+  // prices appear on their own once the destination is set
   await expect(page.getByRole("radio", { name: /Cab/ })).toContainText("US$", { timeout: 30_000 });
 });
 
@@ -61,5 +60,5 @@ test("Address mode: a mapped address appears while typing just “Monrovia”", 
   const hit = page.getByRole("button", { name: /Monrovia.*Liberia|Liberia.*Monrovia/ }).first();
   await expect(hit).toBeVisible({ timeout: 20_000 });
   await hit.click();
-  await expect(page.getByRole("button", { name: "See prices" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Cab/ })).toContainText("US$", { timeout: 30_000 });
 });

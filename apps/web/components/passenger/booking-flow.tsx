@@ -2,7 +2,7 @@
 import { CategoryIcon } from "@/components/category-icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Banknote, CalendarClock, Car, Circle, LocateFixed, MapPin, Plus, Smartphone, Square, Tag, UserRound, Users, X } from "lucide-react";
+import { ArrowLeft, Banknote, CalendarClock, ChevronDown, Clock, Hand, History, LocateFixed, Plus, Search, Smartphone, Tag, UserRound, Users, X, Zap } from "lucide-react";
 import { bidWindow, newIdempotencyKey, normalizePhone, parseMajor } from "@liberia-ride/shared";
 import { formatDistance, formatDuration } from "@liberia-ride/geospatial";
 import { createClient } from "@/lib/supabase/client";
@@ -12,7 +12,7 @@ import { getCurrentFix } from "@/hooks/use-geolocation";
 import { reverseLabel } from "@/lib/geo-client";
 import { Map, type MapApi, type MapMarker } from "@/components/map";
 import { Alert, Badge, Button, Input, Spinner } from "@/components/ui";
-import { LocationSearch } from "./location-search";
+import { LocationSearch, savedIcon } from "./location-search";
 
 export interface Category { code: string; name: string; description: string | null; seats: number }
 export interface SavedPlace {
@@ -155,6 +155,14 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
 
   const readyToPrice = pickup && dropoff && stops.every(Boolean);
 
+  // Prices appear by themselves once pickup and destination are set (no extra tap).
+  useEffect(() => {
+    if (!readyToPrice) return;
+    const t = setTimeout(() => void priceTrip(), 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripKey, Boolean(readyToPrice)]);
+
   // Switching currency on the prices step re-quotes in place.
   const pricedCurrency = useRef(currency);
   useEffect(() => {
@@ -288,6 +296,14 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
     return m;
   }, [pickup, dropoff, stops]);
 
+  // One-tap destinations: saved places first, then recent ones.
+  const quick = useMemo(() => {
+    const seen = new Set<string>();
+    return [...savedPlaces.filter((p) => p.kind === "saved"), ...savedPlaces.filter((p) => p.kind === "recent")]
+      .filter((p) => { const k = p.address_text.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+      .slice(0, 3);
+  }, [savedPlaces]);
+
   const fieldTitle = (f: FieldId) => (f === "pickup" ? "Pickup" : f === "dropoff" ? "Where to?" : `Stop ${Number(f.split("-")[1]) + 1}`);
 
   return (
@@ -331,49 +347,74 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
 
         {!estimates ? (
           <>
-            <div className="space-y-2">
-              <LocationButton icon={<Circle className="h-3.5 w-3.5 fill-ok-500 text-ok-500" />} value={pickup?.address}
+            <h1 className="mb-3 text-2xl font-bold tracking-tight">Where to?</h1>
+            {/* Route card: pickup, stops and destination joined by a line. */}
+            <div className="surface-muted relative rounded-2xl p-1">
+              <span className="absolute bottom-7 left-[22px] top-7 w-0.5 bg-[var(--line)]" aria-hidden />
+              <LocationButton dot="pickup" value={pickup?.address}
                 placeholder={locating ? "Finding your location…" : "Pickup location"} onClick={() => setSearching("pickup")} />
               {stops.map((s, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <div className="flex-1">
-                    <LocationButton icon={<Square className="h-3 w-3 fill-warn-500 text-warn-500" />} value={s?.address}
-                      placeholder={`Stop ${i + 1}`} onClick={() => setSearching(`stop-${i}`)} />
+                <div key={i} className="flex items-center">
+                  <div className="min-w-0 flex-1">
+                    <LocationButton dot="stop" value={s?.address} placeholder={`Stop ${i + 1}`} onClick={() => setSearching(`stop-${i}`)} />
                   </div>
-                  <button className="text-muted grid h-11 w-11 place-items-center rounded-xl hover:bg-[var(--surface-muted)]" aria-label={`Remove stop ${i + 1}`}
+                  <button className="text-muted grid h-11 w-11 place-items-center rounded-xl" aria-label={`Remove stop ${i + 1}`}
                     onClick={() => setStops((x) => x.filter((_, j) => j !== i))}>
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               ))}
-              <LocationButton icon={<MapPin className="h-4 w-4 text-signal-500" />} value={dropoff?.address}
-                placeholder="Where to?" onClick={() => setSearching("dropoff")} emphasis />
+              <LocationButton dot="dropoff" value={dropoff?.address} placeholder="Where to?" onClick={() => setSearching("dropoff")} emphasis />
             </div>
 
-            <div className="mt-2 flex items-center justify-between">
+            <div className="mt-2 flex items-center justify-between px-1 text-sm">
               {stops.length < maxStops ? (
-                <button className="flex items-center gap-1 text-sm font-medium text-brand-600" onClick={() => setStops((s) => [...s, null])}>
+                <button className="flex items-center gap-1 font-medium text-[var(--ink-muted)]" onClick={() => setStops((s) => [...s, null])}>
                   <Plus className="h-4 w-4" /> Add stop
                 </button>
               ) : <span />}
               {nearby !== null && pickup && (
-                <span className="text-muted text-xs">{nearby === 0 ? "No drivers nearby right now" : `${nearby} driver${nearby === 1 ? "" : "s"} nearby`}</span>
+                <span className={cn("flex items-center gap-1.5 text-xs font-medium", nearby === 0 ? "text-warn-500" : "text-ok-500")}>
+                  <span className="h-2 w-2 rounded-full bg-current" aria-hidden />
+                  {nearby === 0 ? "No drivers nearby" : `${nearby} driver${nearby === 1 ? "" : "s"} nearby`}
+                </span>
               )}
             </div>
 
-            {gpsError && !pickup && <Alert tone="warn" className="mt-3">{gpsError} You can search or tap “Choose on map”.</Alert>}
+            {!dropoff && quick.length > 0 && (
+              <ul className="mt-2 divide-y divide-[var(--line)]" aria-label="Recent and saved places">
+                {quick.map((p) => (
+                  <li key={p.id}>
+                    <button className="flex w-full items-center gap-3 py-3 text-left"
+                      onClick={() => setDropoff({ lat: p.lat, lng: p.lng, address: p.address_text, qlsRef: p.qls_code, source: "saved" })}>
+                      <span className="surface-muted grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink-muted)]">
+                        {p.kind === "saved" ? savedIcon(p.label) : <History className="h-4 w-4" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{p.kind === "saved" ? p.label : p.address_text}</span>
+                        {p.kind === "saved" && <span className="text-muted block truncate text-xs">{p.address_text}</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {gpsError && !pickup && <Alert tone="warn" className="mt-3">{gpsError} Search or choose on the map.</Alert>}
             {upcoming.length > 0 && (
               <a href="/passenger/trips" className="mt-3 flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm">
                 <CalendarClock className="h-4 w-4 text-brand-600" aria-hidden />
-                <span className="flex-1">Upcoming: {new Date(upcoming[0]!.scheduled_for).toLocaleString("en-LR", { weekday: "short", hour: "2-digit", minute: "2-digit" })} → {upcoming[0]!.dropoff_address}</span>
+                <span className="flex-1 truncate">Upcoming: {new Date(upcoming[0]!.scheduled_for).toLocaleString("en-LR", { weekday: "short", hour: "2-digit", minute: "2-digit" })} → {upcoming[0]!.dropoff_address}</span>
                 {upcoming.length > 1 && <span className="text-muted text-xs">+{upcoming.length - 1}</span>}
               </a>
             )}
 
             {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
-            <Button size="lg" className="mt-4 w-full" disabled={!readyToPrice} loading={estimating} onClick={priceTrip}>
-              See prices
-            </Button>
+            {readyToPrice && (
+              <Button size="lg" className="mt-4 w-full" loading={estimating} onClick={priceTrip}>
+                {estimating ? "Getting prices…" : "See prices"}
+              </Button>
+            )}
           </>
         ) : (
           <>
@@ -386,7 +427,7 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
                 {chosen?.distanceM !== undefined && (
                   <p className="text-muted text-xs">
                     {formatDistance(chosen.distanceM)} · ~{formatDuration(chosen.durationS ?? 0)}
-                    {chosen.routeSource === "geodesic_fallback" && " · approximate"}
+                    {chosen.routeSource === "geodesic_fallback" && " · approximate"} · upfront price
                   </p>
                 )}
               </div>
@@ -400,29 +441,31 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
             {estimateNotice && <Alert tone="info" className="mb-2">{estimateNotice}</Alert>}
             {(chosen?.surgeMultiplier ?? 1) > 1 && (
               <Alert tone="warn" className="mb-2" title={`Busy hours: prices ×${chosen!.surgeMultiplier!.toFixed(2)}`}>
-                More people are riding right now. The price shown already includes it and won&apos;t change — or schedule for a quieter time to pay the normal fare.
+                Included in the price shown.
               </Alert>
             )}
 
-            <ul className={cn("space-y-2", estimating && "opacity-60")} role="radiogroup" aria-label="Ride option">
+            <ul className={cn("space-y-1", estimating && "opacity-60")} role="radiogroup" aria-label="Ride option">
               {categories.map((c) => {
                 const est = estimates.find((e) => e.category === c.code);
                 const disabled = !est || Boolean(est.error);
                 return (
                   <li key={c.code}>
                     <button role="radio" aria-checked={selected === c.code} disabled={disabled} onClick={() => setSelected(c.code)}
-                      className={cn("flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition",
-                        selected === c.code ? "border-brand-500 bg-brand-50" : "border-line", disabled && "opacity-50")}>
-                      <CategoryIcon code={c.code} className="h-7 w-7 shrink-0 text-brand-600" />
+                      className={cn("flex w-full items-center gap-3 rounded-2xl border-2 px-3 py-2 text-left transition",
+                        selected === c.code ? "border-[var(--ink)]" : "border-transparent", disabled && "opacity-50")}>
+                      <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", selected === c.code ? "bg-brand-50" : "surface-muted")}>
+                        <CategoryIcon code={c.code} className="h-7 w-7 text-brand-600" />
+                      </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 font-semibold">{c.name}
-                          <span className="text-muted flex items-center gap-0.5 text-xs font-normal"><Users className="h-3 w-3" />{c.seats}</span></span>
-                        <span className="text-muted block truncate text-xs">{c.description}</span>
+                        <span className="flex items-center gap-2 text-[17px] font-bold">{c.name}
+                          <span className="text-muted flex items-center gap-0.5 text-xs font-medium"><Users className="h-3 w-3" />{c.seats}</span></span>
+                        {selected === c.code && c.description && <span className="text-muted block truncate text-xs">{c.description}</span>}
                       </span>
                       <span className="text-right">
                         {est?.error ? <span className="text-muted text-xs">{est.error}</span> : (
                           <>
-                            <span className="block font-bold tabular-nums">{money(est?.totalMinor, est?.currency ?? currency)}</span>
+                            <span className="block text-[17px] font-bold tabular-nums">{money(est?.totalMinor, est?.currency ?? currency)}</span>
                             {est?.discountMinor && est.discountMinor !== "0" && (
                               <span className="text-muted block text-xs line-through">{money(est.subtotalMinor, est.currency ?? currency)}</span>
                             )}
@@ -435,68 +478,58 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
               })}
             </ul>
 
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              {bidBounds && !showOffer && when === "now" && (
-                <button className="font-medium text-brand-600" onClick={() => setShowOffer(true)}>Offer your own price</button>
+            <div className="mt-3 flex flex-wrap gap-2 text-sm">
+              <div className="surface-muted flex shrink-0 rounded-full p-0.5" role="radiogroup" aria-label="When">
+                {(["now", "later"] as const).map((w) => (
+                  <button key={w} role="radio" aria-checked={when === w} onClick={() => { setWhen(w); if (w === "later") { setOffer(""); setShowOffer(false); } }}
+                    className={cn("flex items-center gap-1 rounded-full px-3 py-1.5 font-semibold", when === w ? "surface shadow-sm" : "text-muted")}>
+                    {w === "now" ? <Zap className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}{w === "now" ? "Now" : "Schedule"}
+                  </button>
+                ))}
+              </div>
+              <Chip on={showCoupon || Boolean(coupon)} onClick={() => setShowCoupon((v) => !v)}>
+                <Tag className="h-3.5 w-3.5" /> {coupon ? coupon : "Promo"}
+              </Chip>
+              {bidBounds && when === "now" && (
+                <Chip on={showOffer} onClick={() => setShowOffer((v) => !v)}><Hand className="h-3.5 w-3.5" /> Offer</Chip>
               )}
-              {!showCoupon && !coupon && rewardCodes[0] && (
-                <button className="flex items-center gap-1 font-medium text-ok-500" onClick={() => { setCoupon(rewardCodes[0]!); setShowCoupon(true); }}>
-                  <Tag className="h-3.5 w-3.5" /> Use your reward {rewardCodes[0]}
-                </button>
-              )}
-              {!showCoupon && (
-                <button className="flex items-center gap-1 font-medium text-brand-600" onClick={() => setShowCoupon(true)}>
-                  <Tag className="h-3.5 w-3.5" /> {coupon ? `Promo ${coupon}` : "Add promo code"}
-                </button>
-              )}
+              <label className={cn("relative flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 font-semibold",
+                forOther ? "border-[var(--ink)]" : "border-line text-muted")}>
+                <input type="checkbox" className="absolute inset-0 cursor-pointer opacity-0" aria-label="Booking for someone else" checked={forOther} onChange={(e) => setForOther(e.target.checked)} />
+                <UserRound className="h-3.5 w-3.5" aria-hidden /> For someone
+              </label>
             </div>
+            {!showCoupon && !coupon && rewardCodes[0] && (
+              <button className="mt-1 flex items-center gap-1 text-sm font-medium text-ok-500" onClick={() => { setCoupon(rewardCodes[0]!); setShowCoupon(true); }}>
+                <Tag className="h-3.5 w-3.5" /> Use your reward {rewardCodes[0]}
+              </button>
+            )}
             {showCoupon && (
               <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); setShowCoupon(false); void priceTrip(); }}>
                 <Input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Promo code" aria-label="Promo code" maxLength={32} autoFocus />
                 <Button type="submit" variant="secondary" loading={estimating}>Apply</Button>
               </form>
             )}
-
             {bidBounds && showOffer && when === "now" && (
-              <div className="mt-3 rounded-xl border border-dashed border-line p-3">
-                <label htmlFor="offer" className="text-sm font-medium">Offer your price <Badge tone="brand">optional</Badge></label>
-                <p className="text-muted text-xs">Drivers can accept or counter. Allowed: {money(bidBounds.min, currency)} – {money(bidBounds.max, currency)}.</p>
-                <Input id="offer" inputMode="decimal" className="mt-2" placeholder={chosen?.totalMinor ? (Number(chosen.totalMinor) / 100).toFixed(2) : ""}
+              <div className="mt-2">
+                <label htmlFor="offer" className="text-sm font-medium">Your price ({money(bidBounds.min, currency)} – {money(bidBounds.max, currency)})</label>
+                <Input id="offer" inputMode="decimal" className="mt-1" placeholder={chosen?.totalMinor ? (Number(chosen.totalMinor) / 100).toFixed(2) : ""}
                   value={offer} onChange={(e) => setOffer(e.target.value)} />
               </div>
             )}
-
-            <p className="text-muted mt-2 text-xs">Upfront price: this is what you pay unless you change the route or keep the driver waiting.</p>
-            {payment !== "cash" && (
-              <p className="text-muted mt-2 text-xs">Mobile money is collected after the trip. If it can&apos;t be completed, you can pay your driver in cash.</p>
-            )}
-
-            <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="When">
-              {(["now", "later"] as const).map((w) => (
-                <button key={w} role="radio" aria-checked={when === w} onClick={() => { setWhen(w); if (w === "later") { setOffer(""); setShowOffer(false); } }}
-                  className={cn("flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-medium",
-                    when === w ? "border-brand-500 bg-brand-50" : "border-line")}>
-                  {w === "now" ? <Car className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}{w === "now" ? "Ride now" : "Schedule"}
-                </button>
-              ))}
-            </div>
             {when === "later" && (
               <div className="mt-2">
                 <label htmlFor="later-at" className="text-sm font-medium">Pickup time</label>
                 <Input id="later-at" type="datetime-local" className="mt-1" value={laterAt} onChange={(e) => setLaterAt(e.target.value)}
                   min={localInput(Date.now() + 30 * 60_000)} max={localInput(Date.now() + 7 * 86_400_000)} />
-                <p className="text-muted mt-1 text-xs">From 30 minutes to 7 days ahead. Priced for your pickup time (busy-hour pricing only applies if you are picked up during busy hours) and then locked. We start finding your driver 15 minutes before.</p>
+                <p className="text-muted mt-1 text-xs">30 minutes to 7 days ahead. The price is locked now.</p>
               </div>
             )}
-            <label className="mt-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={forOther} onChange={(e) => setForOther(e.target.checked)} />
-              <UserRound className="h-4 w-4 text-brand-600" aria-hidden /> Booking for someone else
-            </label>
             {forOther && (
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <Input aria-label="Rider's name" placeholder="Rider's name" value={rider.name} onChange={(e) => setRider({ ...rider, name: e.target.value })} />
                 <Input aria-label="Rider's phone" placeholder="Phone, e.g. 077…" inputMode="tel" value={rider.phone} onChange={(e) => setRider({ ...rider, phone: e.target.value })} />
-                <p className="text-muted col-span-2 text-xs">The driver will call this number. After booking, send them the ride PIN and trip link from the trip screen.</p>
+                <p className="text-muted col-span-2 text-xs">The driver will call them. Send them the ride PIN after booking.</p>
               </div>
             )}
 
@@ -506,13 +539,15 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
             {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
             {/* Stays visible while the options scroll. */}
             <div className="surface sticky -bottom-4 -mx-4 mt-3 px-4 pb-4 pt-2">
-              <label className="mb-2 flex items-center gap-2 text-sm">
-                {payment === "cash" ? <Banknote className="h-4 w-4 text-brand-600" aria-hidden /> : <Smartphone className="h-4 w-4 text-brand-600" aria-hidden />}
-                <span className="text-muted">Pay with</span>
+              <label className="relative mb-2 flex w-fit items-center gap-2 py-1 pr-1 text-sm font-semibold">
+                {payment === "cash" ? <Banknote className="h-5 w-5 text-ok-500" aria-hidden /> : <Smartphone className="h-5 w-5 text-brand-600" aria-hidden />}
+                {PAYMENT_LABEL[payment]}
+                <ChevronDown className="text-muted h-4 w-4" aria-hidden />
                 <select aria-label="Payment method" value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod)}
-                  className="rounded-lg border border-line bg-transparent px-2 py-1 font-semibold">
+                  className="absolute inset-0 cursor-pointer opacity-0">
                   {(Object.keys(PAYMENT_LABEL) as PaymentMethod[]).map((p) => <option key={p} value={p}>{PAYMENT_LABEL[p]}</option>)}
                 </select>
+                {payment !== "cash" && <span className="text-muted text-xs font-normal">· charged after the trip</span>}
               </label>
               <Button size="lg" className="w-full" disabled={!chosen} loading={booking} onClick={confirm}>
                 {offer.trim() && bidBounds ? "Send offer to drivers" : when === "later" ? "Schedule ride" : `Confirm ${categories.find((c) => c.code === selected)?.name ?? ""}`}
@@ -541,15 +576,28 @@ export function BookingFlow({ categories, savedPlaces, defaultPayment, defaultCu
   );
 }
 
-function LocationButton({ icon, value, placeholder, onClick, emphasis }: {
-  icon: React.ReactNode; value?: string; placeholder: string; onClick: () => void; emphasis?: boolean;
+function LocationButton({ dot, value, placeholder, onClick, emphasis }: {
+  dot: "pickup" | "stop" | "dropoff"; value?: string; placeholder: string; onClick: () => void; emphasis?: boolean;
 }) {
+  const big = emphasis && !value;
   return (
-    <button onClick={onClick}
-      className={cn("flex h-12 w-full items-center gap-3 rounded-xl border px-3 text-left",
-        emphasis && !value ? "border-brand-200 bg-brand-50" : "surface-muted border-transparent")}>
-      {icon}
-      <span className={cn("truncate text-[15px]", !value && "text-muted")}>{value ?? placeholder}</span>
+    <button onClick={onClick} aria-label={value ?? placeholder}
+      className={cn("relative flex h-12 w-full items-center gap-3 rounded-xl px-3 text-left", big && "surface shadow-sm")}>
+      <span className={cn("z-[1] h-2.5 w-2.5 shrink-0 ring-4 ring-[var(--surface-muted)]",
+        dot === "pickup" ? "rounded-full bg-ok-500" : dot === "stop" ? "bg-warn-500" : "bg-[var(--ink)]", big && "ring-[var(--surface)]")} aria-hidden />
+      <span className={cn("min-w-0 flex-1 truncate text-[15px]", !value && "text-muted", big && "text-[17px] font-semibold text-[var(--ink)]")}>
+        {value ?? placeholder}
+      </span>
+      {big && <Search className="text-muted h-5 w-5 shrink-0" aria-hidden />}
+    </button>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={cn("flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 font-semibold", on ? "border-[var(--ink)]" : "border-line text-muted")}>
+      {children}
     </button>
   );
 }

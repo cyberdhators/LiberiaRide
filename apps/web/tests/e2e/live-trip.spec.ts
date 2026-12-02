@@ -92,7 +92,7 @@ test("live trip: passenger books, driver completes, cash and rating", async ({ b
   await pp.getByRole("button", { name: "Where to?" }).click();
   await pp.getByLabel("Search location").pressSequentially("Sinkor", { delay: 50 });
   await pp.getByRole("heading", { name: "Suggestions" }).locator("..").getByRole("button", { name: /^Sinkor/ }).first().click();
-  await pp.getByRole("button", { name: "See prices" }).click();
+  // prices appear on their own once the destination is set
   const carOption = pp.getByRole("radio", { name: /Cab/ });
   await expect(carOption).toContainText("US$", { timeout: 30_000 });
   await carOption.click();

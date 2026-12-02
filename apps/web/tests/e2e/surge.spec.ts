@@ -70,7 +70,7 @@ test("admin busy hours raise the quoted price in that zone", async ({ browser })
   const box = (await page.locator(".maplibregl-canvas").boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.2);
   await expect(page.getByRole("button", { name: "Where to?" })).toHaveCount(0, { timeout: 15_000 });
-  await page.getByRole("button", { name: "See prices" }).click();
+  // prices appear on their own once the destination is set
   await page.getByRole("radio", { name: /Cab/ }).click({ timeout: 30_000 });
   await expect(page.getByText("Busy hours: prices ×1.50")).toBeVisible();
 

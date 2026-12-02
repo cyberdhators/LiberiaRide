@@ -150,7 +150,7 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
 
       <form onSubmit={search} className="flex gap-2 p-3">
         <Input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setResults(null); setError(null); }}
-          placeholder={mode === "address" ? "Street, area or city — e.g. Monrovia" : "Search a place, street or address"}
+          placeholder={mode === "address" ? "Street or area, e.g. Sinkor" : "Search a place or paste a Ping link"}
           aria-label="Search location" enterKeyHint="search" autoComplete="off" />
         <Button type="submit" size="icon" loading={busy} aria-label="Search">{!busy && <Search className="h-5 w-5" />}</Button>
       </form>
@@ -163,11 +163,6 @@ export function LocationSearch({ title, savedPlaces, onPick, onUseGps, onChooseO
           </button>
         ))}
       </div>
-      <p className="text-muted mt-1 px-4 text-xs">
-        {mode === "address"
-          ? "Mapped addresses appear as you type a street or area. A shared Ping link works too."
-          : "Places appear as you type. For a house address, switch to Address. A shared Ping link works too."}
-      </p>
 
       <div className="flex-1 overflow-y-auto p-3">
         <div className="grid grid-cols-2 gap-2">
